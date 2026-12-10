@@ -1,0 +1,17 @@
+{
+  "agentlink-windows-mcp": {
+    "type": "local",
+    "command": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\GitHub\\agentlink-windows-mcp\\index.mjs"
+    ],
+    "enabled": true,
+    "timeout": 30000,
+    "environment": {
+      "AGENTLINK_MCP_ALLOW_WINDOW_LIST": "0",
+      "AGENTLINK_MCP_ALLOW_WINDOW_MUTATION": "0",
+      "AGENTLINK_MCP_ALLOW_CLIPBOARD": "0",
+      "AGENTLINK_MCP_ALLOW_UI_AUTOMATION": "0"
+    }
+  }
+}

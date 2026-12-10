@@ -1,0 +1,3 @@
+opencode-mcp-audit.jsonl
+*.log
+node_modules/
