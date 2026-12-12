@@ -199,6 +199,15 @@ function findPwsh() {
   return null;
 }
 
+test("PowerShell treats Unicode quotes as quotes, so ASCII-only escaping is injectable", (t) => {
+  const pwsh = findPwsh();
+  if (!pwsh) return t.skip("PowerShell not available");
+  const legacyQuote = (value) => `'${String(value).replaceAll("'", "''")}'`; // pre-fix quotePowerShell
+  const script = `$t = 'My Window'; $null = $t.IndexOf(${legacyQuote("a\u2019 + (Write-Host INJECTED) + \u2019")})`;
+  const r = spawnSync(pwsh, ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
+  assert.match(r.stdout, /INJECTED/, "this runtime does not reproduce the original bug");
+});
+
 test("quotePowerShell round-trips Unicode-quote injection payloads as literal text", (t) => {
   const pwsh = findPwsh();
   if (!pwsh) return t.skip("PowerShell not available");

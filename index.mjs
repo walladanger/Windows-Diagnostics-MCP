@@ -136,8 +136,9 @@ function requirePolicy(enabled, label) {
 }
 
 function requireWindowsPolicy(enabled, label) {
-  if (process.platform !== "win32") throw new Error("Windows desktop tools are only available on Windows.");
+  // Check policy first so a disabled tool reports the same denial on every platform.
   if (!enabled) throw new Error(`${label} is disabled by policy.`);
+  if (process.platform !== "win32") throw new Error("Windows desktop tools are only available on Windows.");
 }
 
 function runPowerShell(script, maxOutputBytes = 262_144) {
