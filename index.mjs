@@ -431,6 +431,11 @@ export function buildOpencodeRunArgs(args, defaultModel = OPENCODE_DEFAULT_MODEL
   return cliArgs;
 }
 
+// Per-stream accumulation cap for child output, mirroring the clipboard byte
+// cap. runPowerShell already bounds its buffers; an unbounded `stdout += d`
+// here would let a chatty OpenCode run grow the server's memory without limit.
+const MAX_OPENCODE_OUTPUT_BYTES = 1_048_576;
+
 export function runOpencode(args, timeoutMs = 120000, bin = OPENCODE_BIN, cwd = OPENCODE_CWD) {
   const { command, prefixArgs } = resolveOpencodeCommand(bin);
   return new Promise((resolvePromise, reject) => {
@@ -443,8 +448,12 @@ export function runOpencode(args, timeoutMs = 120000, bin = OPENCODE_BIN, cwd = 
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => { child.kill(); reject(new Error("opencode timed out")); }, timeoutMs);
-    child.stdout.on("data", (d) => { stdout += d; });
-    child.stderr.on("data", (d) => { stderr += d; });
+    child.stdout.on("data", (d) => {
+      if (Buffer.byteLength(stdout, "utf8") < MAX_OPENCODE_OUTPUT_BYTES) stdout += d;
+    });
+    child.stderr.on("data", (d) => {
+      if (Buffer.byteLength(stderr, "utf8") < MAX_OPENCODE_OUTPUT_BYTES) stderr += d;
+    });
     child.on("close", (code) => {
       clearTimeout(timer);
       resolvePromise({ code, stdout: redact(stdout), stderr: redact(stderr) });
