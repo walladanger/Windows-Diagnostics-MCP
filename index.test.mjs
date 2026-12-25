@@ -271,3 +271,27 @@ test("task tools ignore prototype keys such as __proto__", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("runOpencode bounds child stdout/stderr accumulation (memory-exhaustion guard)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "opencode-mcp-test-"));
+  try {
+    // Child writes 4 MiB per stream; the server must stop accumulating at the
+    // 1 MiB per-stream cap (plus at most one in-flight chunk of slack).
+    const cap = 1_048_576;
+    const noisyCli = join(dir, "noisy-opencode.mjs");
+    writeFileSync(
+      noisyCli,
+      "process.stdout.write('x'.repeat(4 * 1024 * 1024)); process.stderr.write('y'.repeat(4 * 1024 * 1024));\n",
+      "utf8",
+    );
+    const r = await runOpencode(["run", "--auto", "hi"], 60_000, noisyCli, dir);
+    const outBytes = Buffer.byteLength(r.stdout, "utf8");
+    const errBytes = Buffer.byteLength(r.stderr, "utf8");
+    assert.ok(outBytes >= cap, `stdout should reach the cap, got ${outBytes}`);
+    assert.ok(outBytes <= cap + 256 * 1024, `stdout must be bounded near the cap, got ${outBytes}`);
+    assert.ok(errBytes >= cap, `stderr should reach the cap, got ${errBytes}`);
+    assert.ok(errBytes <= cap + 256 * 1024, `stderr must be bounded near the cap, got ${errBytes}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -431,6 +431,27 @@ export function buildOpencodeRunArgs(args, defaultModel = OPENCODE_DEFAULT_MODEL
   return cliArgs;
 }
 
+// Per-stream accumulation cap for child output, mirroring the clipboard byte
+// cap. runPowerShell already bounds its buffers; an unbounded `stdout += d`
+// here would let a chatty OpenCode run grow the server's memory without limit.
+const MAX_OPENCODE_OUTPUT_BYTES = 1_048_576;
+const OPENCODE_TRUNCATION_MARKER = "\n[output truncated: exceeded 1 MiB per-stream cap]";
+
+// Appends `chunk` to `current` only up to the cap. A single chunk larger than
+// the remaining room is truncated to fit (checking the length before appending
+// is not enough: one oversized `data` event would otherwise bypass the cap).
+function appendCapped(current, chunk) {
+  const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  const used = Buffer.byteLength(current, "utf8");
+  if (used >= MAX_OPENCODE_OUTPUT_BYTES) return { value: current, truncated: true };
+  const room = MAX_OPENCODE_OUTPUT_BYTES - used;
+  if (buf.length <= room) return { value: current + buf.toString("utf8"), truncated: false };
+  // Cut at a UTF-8 character boundary so the tail is not a split sequence.
+  let end = room;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  return { value: current + buf.subarray(0, end).toString("utf8"), truncated: true };
+}
+
 export function runOpencode(args, timeoutMs = 120000, bin = OPENCODE_BIN, cwd = OPENCODE_CWD) {
   const { command, prefixArgs } = resolveOpencodeCommand(bin);
   return new Promise((resolvePromise, reject) => {
@@ -442,11 +463,23 @@ export function runOpencode(args, timeoutMs = 120000, bin = OPENCODE_BIN, cwd = 
     });
     let stdout = "";
     let stderr = "";
+    let stdoutTruncated = false;
+    let stderrTruncated = false;
     const timer = setTimeout(() => { child.kill(); reject(new Error("opencode timed out")); }, timeoutMs);
-    child.stdout.on("data", (d) => { stdout += d; });
-    child.stderr.on("data", (d) => { stderr += d; });
+    child.stdout.on("data", (d) => {
+      const r = appendCapped(stdout, d);
+      stdout = r.value;
+      if (r.truncated) stdoutTruncated = true;
+    });
+    child.stderr.on("data", (d) => {
+      const r = appendCapped(stderr, d);
+      stderr = r.value;
+      if (r.truncated) stderrTruncated = true;
+    });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (stdoutTruncated) stdout += OPENCODE_TRUNCATION_MARKER;
+      if (stderrTruncated) stderr += OPENCODE_TRUNCATION_MARKER;
       resolvePromise({ code, stdout: redact(stdout), stderr: redact(stderr) });
     });
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
