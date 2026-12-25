@@ -13,3 +13,9 @@
 ## R-03 · 2026-12-25 · Remove broken template workflows (F-06)
 
 - Removed webpack.yml + npm-publish-github-packages.yml (guaranteed-fail, guarded nothing). Separate commit for clean revert; rationale in CI_CD_STATUS.md.
+
+## R-04 · 2026-12-25 · Enforce per-chunk cap in runOpencode output guard (R-02 follow-up)
+
+- **Found by CI:** PR #2 run 51842550886 failed test 11 — `stdout must be bounded near the cap, got 4194304`. The R-02 guard checked the accumulated length *before* appending but never truncated an oversized chunk; when the pipe delivered the child's 4 MiB write as one `data` event (GitHub Actions runner), the whole chunk bypassed the cap. Local runs passed only because the pipe chunked into ≤64 KiB pieces.
+- **Fix:** `appendCapped()` truncates each chunk to the remaining room (cut at a UTF-8 character boundary), so the bound holds regardless of chunking. Adds a truncation marker on close so callers know output was cut.
+- **Verification:** 11/11 tests pass locally; bound now deterministic for any chunk size.
